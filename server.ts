@@ -101,6 +101,8 @@ interface RoomState {
   futurePeekByPlayer: Record<string, Card[]>;
   lastEventBanner: ClientGameState['lastEventBanner'];
   logs: LogEntry[];
+  roundNumber: number;
+  roundVisitedIds: Set<string>;
   winnerId: string | null;
   lastActivityAt: number;
 }
@@ -164,9 +166,9 @@ function addLog(
   showBanner: boolean = true
 ): void {
   const id = uid('log');
-  room.logs.unshift({ id, text, tone, timestamp: Date.now() });
-  if (room.logs.length > 40) {
-    room.logs.length = 40;
+  room.logs.unshift({ id, round: room.roundNumber, text, tone, timestamp: Date.now() });
+  if (room.logs.length > 250) {
+    room.logs.length = 250;
   }
   if (showBanner) {
     room.lastEventBanner = { id, text, tone };
@@ -277,7 +279,8 @@ function buildClientState(room: RoomState, player: ServerPlayer): ClientGameStat
     pendingAction: toPublicPending(room.pending, room.deck.length),
     futurePeekCards: room.futurePeekByPlayer[player.id] ?? null,
     lastEventBanner: room.lastEventBanner,
-    logs: room.logs.slice(0, 20),
+    logs: room.logs.slice(0, 200),
+    currentRound: room.roundNumber,
     winnerId: room.winnerId,
     serverNow: Date.now(),
   };
@@ -327,6 +330,21 @@ function checkWinner(room: RoomState): boolean {
 function advanceTurn(room: RoomState, nextTurns: number = 1): void {
   room.currentTurnIndex = findNextAliveIndex(room, room.currentTurnIndex);
   room.turnsRemaining = nextTurns;
+  const nextPlayer = room.players[room.currentTurnIndex];
+  if (nextPlayer && nextPlayer.alive) {
+    if (room.roundVisitedIds.has(nextPlayer.id)) {
+      room.roundNumber += 1;
+      room.roundVisitedIds = new Set([nextPlayer.id]);
+      addLog(
+        room,
+        `Bắt đầu Round ${room.roundNumber} — Lượt của ${nextPlayer.name}.`,
+        'neutral',
+        false
+      );
+    } else {
+      room.roundVisitedIds.add(nextPlayer.id);
+    }
+  }
   scheduleBotIfNeeded(room);
 }
 
@@ -382,9 +400,11 @@ function buildDeckAndDeal(room: RoomState): void {
   room.pending = null;
   room.winnerId = null;
   room.logs = [];
-  room.status = 'PLAYING';
+  room.roundNumber = 1;
   const starter = room.players[room.currentTurnIndex];
-  addLog(room, `Ván đấu bắt đầu! ${starter.name} đi lượt đầu tiên.`, 'action', true);
+  room.roundVisitedIds = new Set(starter ? [starter.id] : []);
+  room.status = 'PLAYING';
+  addLog(room, `Ván đấu bắt đầu! ${starter.name} đi lượt đầu tiên (Round 1).`, 'action', true);
 }
 
 function schedulePendingTimeout(room: RoomState, ms: number, handler: () => void): void {
@@ -1163,6 +1183,8 @@ async function startServer(): Promise<void> {
           futurePeekByPlayer: {},
           lastEventBanner: null,
           logs: [],
+          roundNumber: 1,
+          roundVisitedIds: new Set(),
           winnerId: null,
           lastActivityAt: Date.now(),
         };

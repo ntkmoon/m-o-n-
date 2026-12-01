@@ -238,6 +238,7 @@ export type PendingAction =
 
 export interface LogEntry {
   id: string;
+  round: number;
   text: string;
   tone: 'neutral' | 'action' | 'danger' | 'success' | 'nope';
   timestamp: number;
@@ -265,6 +266,7 @@ export interface ClientGameState {
     tone: 'neutral' | 'action' | 'danger' | 'success' | 'nope';
   } | null;
   logs: LogEntry[];
+  currentRound: number;
   winnerId: string | null;
   serverNow: number;
 }

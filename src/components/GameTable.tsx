@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   History,
   LogOut,
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
   VolumeX,
@@ -73,9 +76,18 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [hoveredType, setHoveredType] = useState<CardType | null>(null);
   const [targetId, setTargetId] = useState<string>('');
   const [showLogs, setShowLogs] = useState(false);
+  const [selectedRoundFilter, setSelectedRoundFilter] = useState<number | 'all'>('all');
+  const [roundSortDesc, setRoundSortDesc] = useState(true);
+  const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const [boomShake, setBoomShake] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [handScrollState, setHandScrollState] = useState({
+    canLeft: false,
+    canRight: false,
+    overflowing: false,
+  });
 
+  const handScrollRef = useRef<HTMLDivElement | null>(null);
   const serverOffsetRef = useRef(0);
   const prevTurnRef = useRef<string | null>(null);
   const prevBannerIdRef = useRef<string | null>(null);
@@ -98,6 +110,61 @@ export const GameTable: React.FC<GameTableProps> = ({
     const handSet = new Set(state.myHand.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
   }, [state.myHand]);
+
+  const updateHandScrollState = () => {
+    const el = handScrollRef.current;
+    if (!el) return;
+    const overflowing = el.scrollWidth > el.clientWidth + 4;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setHandScrollState((prev) =>
+      prev.overflowing === overflowing && prev.canLeft === canLeft && prev.canRight === canRight
+        ? prev
+        : { overflowing, canLeft, canRight }
+    );
+  };
+
+  useEffect(() => {
+    const el = handScrollRef.current;
+    if (!el) return;
+
+    updateHandScrollState();
+
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 4) return;
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta !== 0) {
+        e.preventDefault();
+        el.scrollLeft += delta;
+        updateHandScrollState();
+      }
+    };
+
+    const handleScroll = () => updateHandScrollState();
+    const handleResize = () => updateHandScrollState();
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize);
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      el.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => updateHandScrollState());
+    return () => cancelAnimationFrame(raf);
+  }, [state.myHand.length]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (state.currentTurnPlayerId === state.myPlayerId && prevTurnRef.current !== state.myPlayerId) {
@@ -283,6 +350,80 @@ export const GameTable: React.FC<GameTableProps> = ({
   const winner = state.players.find((p) => p.id === state.winnerId);
 
   const hoverMeta = hoveredType ? CARD_CATALOG[hoveredType] : null;
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  const groupedRounds = useMemo(() => {
+    const byRound = new Map<number, typeof state.logs>();
+    for (const entry of state.logs) {
+      const roundNum = typeof entry.round === 'number' && entry.round > 0 ? entry.round : 1;
+      const bucket = byRound.get(roundNum);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        byRound.set(roundNum, [entry]);
+      }
+    }
+
+    const rounds = Array.from(byRound.entries()).map(([round, entries]) => ({
+      round,
+      // state.logs arrives newest-first; reverse each round so events read step 1 -> N
+      entries: [...entries].reverse(),
+    }));
+
+    rounds.sort((a, b) => (roundSortDesc ? b.round - a.round : a.round - b.round));
+    return rounds;
+  }, [state.logs, roundSortDesc]);
+
+  const availableRoundNumbers = useMemo(
+    () => [...groupedRounds].map((r) => r.round).sort((a, b) => a - b),
+    [groupedRounds]
+  );
+
+  const visibleRounds = useMemo(() => {
+    if (selectedRoundFilter === 'all') return groupedRounds;
+    return groupedRounds.filter((r) => r.round === selectedRoundFilter);
+  }, [groupedRounds, selectedRoundFilter]);
+
+  useEffect(() => {
+    if (selectedRoundFilter !== 'all' && !availableRoundNumbers.includes(selectedRoundFilter)) {
+      setSelectedRoundFilter('all');
+    }
+  }, [availableRoundNumbers, selectedRoundFilter]);
+
+  const stopSpeech = () => {
+    if (speechSupported) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speech cancellation errors
+      }
+    }
+    setSpeakingKey(null);
+  };
+
+  const toggleSpeakText = (key: string, text: string) => {
+    if (!speechSupported) return;
+    if (speakingKey === key) {
+      stopSpeech();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'vi-VN';
+      utterance.rate = 1.05;
+      utterance.onend = () => setSpeakingKey((curr) => (curr === key ? null : curr));
+      utterance.onerror = () => setSpeakingKey((curr) => (curr === key ? null : curr));
+      setSpeakingKey(key);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setSpeakingKey(null);
+    }
+  };
+
+  const scrollHandBy = (offset: number) => {
+    handScrollRef.current?.scrollBy({ left: offset, behavior: 'smooth' });
+  };
 
   return (
     <div
@@ -368,12 +509,17 @@ export const GameTable: React.FC<GameTableProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setShowLogs((v) => !v)}
-            className="p-2 rounded-xl bg-white/90 border border-amber-200 text-[#2D221E] shadow-xs hover:bg-amber-50 transition-colors cursor-pointer"
-            title="Nhật ký ván đấu"
-            aria-label="Mở nhật ký ván đấu"
+            onClick={() => {
+              if (showLogs) stopSpeech();
+              setShowLogs((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/90 border border-amber-200 text-xs font-bold text-[#2D221E] shadow-xs hover:bg-amber-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Đọc diễn biến theo Round"
+            aria-label="Mở diễn biến trận đấu theo round"
           >
-            <History className="w-4 h-4" />
+            <History className="w-4 h-4 text-amber-700" />
+            <span className="hidden sm:inline">Diễn biến</span>
+            <span className="font-mono tabular-nums text-rose-600">R{state.currentRound}</span>
           </button>
           <button
             type="button"
@@ -458,6 +604,8 @@ export const GameTable: React.FC<GameTableProps> = ({
               />
             </div>
             <div className="text-center text-xs font-mono tabular-nums text-[#5C4D45]">
+              <span className="font-bold text-[#2D221E]">Round {state.currentRound}</span>
+              <span aria-hidden="true"> · </span>
               <span>Còn {state.deckCount} lá</span>
               <span aria-hidden="true"> · </span>
               <span className={explosionChancePct >= 30 ? 'text-rose-600 font-bold' : 'text-amber-700 font-bold'}>
@@ -586,6 +734,8 @@ export const GameTable: React.FC<GameTableProps> = ({
               <div className="text-xs text-[#6B5B53] truncate">
                 {canINope
                   ? 'Nhấp lá Chặn Đứng trên tay hoặc nút CHẶN ĐỨNG! để hủy hành động'
+                  : selectedIds.length === 0 && handScrollState.overflowing
+                  ? `Trên tay: ${state.myHand.length} lá · Cuộn chuột hoặc lướt ngang để xem toàn bộ bài`
                   : selectionEvaluation.label}
               </div>
             </div>
@@ -641,81 +791,264 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </div>
 
-        {/* Player Hand */}
-        <div className="mx-auto max-w-6xl overflow-x-auto pb-1 pt-4">
-          <div className="flex items-end justify-start sm:justify-center gap-2 sm:gap-2.5 min-w-max px-2">
-            {state.myHand.map((card) => {
-              const isSelected = selectedIds.includes(card.id);
-              const meta = CARD_CATALOG[card.type];
-              const isNopeReactable = Boolean(card.type === 'nope' && canINope);
-              const isStandAlonePlayable =
-                isMyTurn &&
-                card.type !== 'defuse' &&
-                card.type !== 'nope' &&
-                card.type !== 'exploding_kitten' &&
-                !meta.isCatCard;
+        {/* Player Hand (Horizontal Mouse-Wheel & Touch Swipe Scroller) */}
+        <div className="relative mx-auto max-w-6xl">
+          {handScrollState.canLeft && (
+            <button
+              type="button"
+              onClick={() => scrollHandBy(-220)}
+              aria-label="Cuộn sang trái xem thêm bài"
+              className="hidden sm:flex absolute left-1 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-white/95 border border-amber-300 text-[#2D221E] shadow-md items-center justify-center hover:bg-amber-50 transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
 
-              return (
-                <CardVisual
-                  key={card.id}
-                  type={card.type}
-                  size="sm"
-                  selected={isSelected}
-                  highlight={isNopeReactable || (isStandAlonePlayable && selectedIds.length === 0)}
-                  disabled={!isNopeReactable && !isMyTurn && !isSelected}
-                  onMouseEnter={() => setHoveredType(card.type)}
-                  onMouseLeave={() => setHoveredType((prev) => (prev === card.type ? null : prev))}
-                  onClick={() => {
-                    if (isNopeReactable) {
-                      soundEngine.playNopeAlert();
-                      onPlayNope(card.id);
-                      return;
-                    }
-                    toggleCard(card.id);
-                  }}
-                />
-              );
-            })}
-            {state.myHand.length === 0 && (
-              <div className="py-8 text-xs text-[#6B5B53]">Bạn không còn lá bài nào trên tay.</div>
-            )}
+          {handScrollState.canRight && (
+            <button
+              type="button"
+              onClick={() => scrollHandBy(220)}
+              aria-label="Cuộn sang phải xem thêm bài"
+              className="hidden sm:flex absolute right-1 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-white/95 border border-amber-300 text-[#2D221E] shadow-md items-center justify-center hover:bg-amber-50 transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+
+          <div
+            ref={handScrollRef}
+            className="hand-scroll overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain pb-2 pt-5"
+          >
+            <div className="w-max mx-auto flex items-end gap-2 sm:gap-2.5 px-4 sm:px-8">
+              {state.myHand.map((card) => {
+                const isSelected = selectedIds.includes(card.id);
+                const meta = CARD_CATALOG[card.type];
+                const isNopeReactable = Boolean(card.type === 'nope' && canINope);
+                const isStandAlonePlayable =
+                  isMyTurn &&
+                  card.type !== 'defuse' &&
+                  card.type !== 'nope' &&
+                  card.type !== 'exploding_kitten' &&
+                  !meta.isCatCard;
+
+                return (
+                  <CardVisual
+                    key={card.id}
+                    type={card.type}
+                    size="sm"
+                    selected={isSelected}
+                    highlight={isNopeReactable || (isStandAlonePlayable && selectedIds.length === 0)}
+                    disabled={!isNopeReactable && !isMyTurn && !isSelected}
+                    onMouseEnter={() => setHoveredType(card.type)}
+                    onMouseLeave={() => setHoveredType((prev) => (prev === card.type ? null : prev))}
+                    onClick={() => {
+                      if (isNopeReactable) {
+                        soundEngine.playNopeAlert();
+                        onPlayNope(card.id);
+                        return;
+                      }
+                      toggleCard(card.id);
+                    }}
+                  />
+                );
+              })}
+              {state.myHand.length === 0 && (
+                <div className="py-8 text-xs text-[#6B5B53]">Bạn không còn lá bài nào trên tay.</div>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* COLLAPSIBLE ACTION LOG DRAWER */}
+      {/* ROUND-BY-ROUND MATCH CHRONICLE MODAL */}
       {showLogs && (
-        <aside className="fixed top-16 right-4 z-40 w-80 max-h-96 rounded-2xl bg-white/95 border-2 border-amber-200 shadow-2xl flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-amber-100">
-            <span className="text-sm font-extrabold text-[#2D221E]">Nhật ký ván đấu</span>
-            <button
-              type="button"
-              onClick={() => setShowLogs(false)}
-              className="p-1 rounded-lg text-[#6B5B53] hover:text-[#2D221E] hover:bg-amber-50 cursor-pointer"
-              aria-label="Đóng nhật ký"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="p-3 space-y-2 overflow-y-auto text-xs">
-            {state.logs.map((entry) => (
-              <div
-                key={entry.id}
-                className={`leading-snug font-medium ${
-                  entry.tone === 'danger'
-                    ? 'text-rose-600'
-                    : entry.tone === 'nope'
-                    ? 'text-rose-600'
-                    : entry.tone === 'success'
-                    ? 'text-emerald-700'
-                    : 'text-[#4A3B34]'
-                }`}
-              >
-                {entry.text}
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#2D221E]/45 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Diễn biến trận đấu theo Round"
+        >
+          <div className="w-full max-w-2xl max-h-[84vh] rounded-3xl bg-[#FFFDF9] border-2 border-amber-200 shadow-2xl flex flex-col overflow-hidden animate-card-enter">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-amber-100">
+              <div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#2D221E] font-[family-name:var(--font-display)]">
+                  Diễn biến trận đấu theo Round
+                </h3>
+                <p className="text-xs text-[#6B5B53] tabular-nums">
+                  Round hiện tại: {state.currentRound} · {state.logs.length} sự kiện
+                </p>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeech();
+                  setShowLogs(false);
+                }}
+                className="p-2 rounded-xl text-[#6B5B53] hover:text-[#2D221E] hover:bg-amber-50 cursor-pointer"
+                aria-label="Đóng diễn biến trận đấu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filter tabs + Sort + Voice Readout */}
+            <div className="px-5 py-3 border-b border-amber-100 bg-amber-50/50 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRoundFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    selectedRoundFilter === 'all'
+                      ? 'bg-[#2D221E] text-white'
+                      : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
+                  }`}
+                >
+                  Tất cả
+                </button>
+                {availableRoundNumbers.map((rNum) => (
+                  <button
+                    key={rNum}
+                    type="button"
+                    onClick={() => setSelectedRoundFilter(rNum)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      selectedRoundFilter === rNum
+                        ? 'bg-amber-400 text-[#2D221E]'
+                        : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
+                    }`}
+                  >
+                    R{rNum}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRoundSortDesc((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-[#4A3B34] hover:bg-amber-50 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {roundSortDesc ? 'Mới nhất trước' : 'Từ Round 1'}
+                </button>
+                {speechSupported && visibleRounds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fullScript = visibleRounds
+                        .map(
+                          (grp) =>
+                            `Round ${grp.round}. ${grp.entries.map((e) => e.text).join('. ')}`
+                        )
+                        .join('. ');
+                      toggleSpeakText('all', fullScript);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      speakingKey === 'all'
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                    }`}
+                  >
+                    {speakingKey === 'all' ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>Dừng đọc</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Đọc toàn bộ</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Rounds Timeline */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+              {visibleRounds.length === 0 && (
+                <div className="py-10 text-center text-sm text-[#6B5B53]">
+                  Chưa có diễn biến nào được ghi nhận.
+                </div>
+              )}
+
+              {visibleRounds.map((grp, groupIdx) => {
+                const roundKey = `round-${grp.round}`;
+                const roundSpeech = `Round ${grp.round}. ${grp.entries
+                  .map((e) => e.text)
+                  .join('. ')}`;
+
+                return (
+                  <section
+                    key={grp.round}
+                    className={groupIdx > 0 ? 'pt-5 border-t border-amber-200/80' : ''}
+                  >
+                    <div className="flex items-center justify-between gap-3 mb-3">
+                      <div className="flex items-center gap-2 text-sm font-extrabold text-[#2D221E]">
+                        <span>Round {grp.round}</span>
+                        <span aria-hidden="true" className="text-[#8D7B71]">·</span>
+                        <span className="text-xs font-medium text-[#6B5B53] tabular-nums">
+                          {grp.entries.length} diễn biến
+                        </span>
+                      </div>
+                      {speechSupported && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSpeakText(roundKey, roundSpeech)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-[#4A3B34] cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {speakingKey === roundKey ? (
+                            <>
+                              <Square className="w-3 h-3 fill-current text-rose-600" />
+                              <span>Dừng</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Đọc Round {grp.round}</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <ol className="space-y-2">
+                      {grp.entries.map((entry, idx) => (
+                        <li
+                          key={entry.id}
+                          className="flex items-baseline gap-3 text-xs sm:text-sm leading-relaxed"
+                        >
+                          <span className="w-6 text-right font-mono text-[11px] tabular-nums text-[#8D7B71] shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <span
+                            className={`flex-1 font-medium ${
+                              entry.tone === 'danger' || entry.tone === 'nope'
+                                ? 'text-rose-600 font-semibold'
+                                : entry.tone === 'success'
+                                ? 'text-emerald-700 font-semibold'
+                                : entry.tone === 'action'
+                                ? 'text-[#2D221E]'
+                                : 'text-[#5C4D45]'
+                            }`}
+                          >
+                            {entry.text}
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-[#8D7B71] shrink-0">
+                            {new Date(entry.timestamp).toLocaleTimeString('vi-VN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                );
+              })}
+            </div>
           </div>
-        </aside>
+        </div>
       )}
 
       {/* MODAL: SEE THE FUTURE */}
@@ -883,11 +1216,24 @@ export const GameTable: React.FC<GameTableProps> = ({
                   : `${winner?.name ?? 'Người chơi'} chiến thắng!`}
               </h2>
               <p className="mt-1.5 text-sm text-[#6B5B53]">
-                Sống sót cuối cùng sau {state.discardPile.length} lá bài đã đánh.
+                Sống sót cuối cùng qua {state.currentRound} round · {state.discardPile.length} lá bài đã đánh.
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedRoundFilter('all');
+                setRoundSortDesc(false);
+                setShowLogs(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs sm:text-sm font-bold text-[#2D221E] transition-colors cursor-pointer"
+            >
+              <History className="w-4 h-4 text-amber-700" />
+              <span>Đọc diễn biến trận đấu theo Round</span>
+            </button>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
               {isHost ? (
                 <button
                   type="button"

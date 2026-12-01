@@ -49,3 +49,25 @@
     animation: none !important;
   }
 }
+
+.hand-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(217, 119, 6, 0.35) transparent;
+}
+
+.hand-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.hand-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hand-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(217, 119, 6, 0.32);
+  border-radius: 9999px;
+}
+
+.hand-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(217, 119, 6, 0.55);
+}
