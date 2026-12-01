@@ -177,7 +177,7 @@ export default function App() {
       )}
 
       {errorMsg && gameState && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-red-950/95 border border-red-500/60 px-4 py-2.5 text-xs font-semibold text-red-100 shadow-xl">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-rose-50 border-2 border-rose-300 px-4 py-2.5 text-xs font-bold text-rose-800 shadow-xl">
           {errorMsg}
         </div>
       )}
