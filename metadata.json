@@ -1,0 +1,6 @@
+{
+  "name": "Mèo Nổ Trực Tuyến",
+  "description": "Tựa game bài Mèo Nổ (Exploding Kittens) chơi trực tuyến nhiều người cùng lúc trên trình duyệt với phòng chơi thời gian thực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
