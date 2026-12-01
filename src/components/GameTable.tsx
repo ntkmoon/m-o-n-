@@ -261,7 +261,17 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   const estServerNow = nowMs + serverOffsetRef.current;
   const pendingRemainingMs = pending ? Math.max(0, pending.expiresAt - estServerNow) : 0;
-  const pendingTotalMs = pending?.kind === 'reaction_window' ? (pending.nopeCount > 0 ? 3200 : 3800) : 16000;
+  const hasOtherAliveHuman = state.players.some(
+    (p) => p.alive && !p.isBot && p.id !== (reaction?.actorId ?? '')
+  );
+  const pendingTotalMs =
+    pending?.kind === 'reaction_window'
+      ? pending.nopeCount > 0
+        ? 5500
+        : hasOtherAliveHuman
+        ? 6500
+        : 2000
+      : 16000;
   const pendingPct = Math.max(0, Math.min(100, (pendingRemainingMs / pendingTotalMs) * 100));
 
   const lastDiscard = state.discardPile.length > 0 ? state.discardPile[state.discardPile.length - 1] : null;
@@ -573,7 +583,11 @@ export const GameTable: React.FC<GameTableProps> = ({
                   <span className="text-xs font-medium text-[#6B5B53]">· Đang chờ lượt</span>
                 )}
               </div>
-              <div className="text-xs text-[#6B5B53] truncate">{selectionEvaluation.label}</div>
+              <div className="text-xs text-[#6B5B53] truncate">
+                {canINope
+                  ? 'Nhấp lá Chặn Đứng trên tay hoặc nút CHẶN ĐỨNG! để hủy hành động'
+                  : selectionEvaluation.label}
+              </div>
             </div>
           </div>
 
@@ -633,6 +647,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             {state.myHand.map((card) => {
               const isSelected = selectedIds.includes(card.id);
               const meta = CARD_CATALOG[card.type];
+              const isNopeReactable = Boolean(card.type === 'nope' && canINope);
               const isStandAlonePlayable =
                 isMyTurn &&
                 card.type !== 'defuse' &&
@@ -646,11 +661,18 @@ export const GameTable: React.FC<GameTableProps> = ({
                   type={card.type}
                   size="sm"
                   selected={isSelected}
-                  highlight={isStandAlonePlayable && selectedIds.length === 0}
-                  disabled={!isMyTurn && !isSelected}
+                  highlight={isNopeReactable || (isStandAlonePlayable && selectedIds.length === 0)}
+                  disabled={!isNopeReactable && !isMyTurn && !isSelected}
                   onMouseEnter={() => setHoveredType(card.type)}
                   onMouseLeave={() => setHoveredType((prev) => (prev === card.type ? null : prev))}
-                  onClick={() => toggleCard(card.id)}
+                  onClick={() => {
+                    if (isNopeReactable) {
+                      soundEngine.playNopeAlert();
+                      onPlayNope(card.id);
+                      return;
+                    }
+                    toggleCard(card.id);
+                  }}
                 />
               );
             })}

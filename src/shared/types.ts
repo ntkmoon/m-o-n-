@@ -150,6 +150,30 @@ export const CARD_CATALOG: Record<CardType, CardMeta> = {
   },
 };
 
+export const CARD_SORT_ORDER: Record<CardType, number> = {
+  defuse: 1,
+  nope: 2,
+  attack: 3,
+  skip: 4,
+  favor: 5,
+  see_the_future: 6,
+  shuffle: 7,
+  cat_taco: 8,
+  cat_melon: 9,
+  cat_potato: 10,
+  cat_rainbow: 11,
+  cat_beard: 12,
+  exploding_kitten: 13,
+};
+
+export function sortCardsByFunction(cards: Card[]): Card[] {
+  return [...cards].sort((a, b) => {
+    const diff = CARD_SORT_ORDER[a.type] - CARD_SORT_ORDER[b.type];
+    if (diff !== 0) return diff;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export type RoomStatus = 'LOBBY' | 'PLAYING' | 'GAME_OVER';
 
 export interface PublicPlayer {

@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   CARD_CATALOG,
+  sortCardsByFunction,
   type Card,
   type CardType,
   type ClientGameState,
@@ -105,8 +106,9 @@ interface RoomState {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const REACTION_WINDOW_MS = 3800;
-const REACTION_RESET_MS = 3200;
+const REACTION_WINDOW_MS = 6500;
+const REACTION_WINDOW_SOLO_BOT_MS = 2000;
+const REACTION_RESET_MS = 5500;
 const CHOICE_TIMEOUT_MS = 16000;
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BOT_NAMES = ['Mèo Máy Alpha', 'Mèo Máy Béo', 'Mèo Máy Ninja', 'Mèo Máy Bơ'];
@@ -266,7 +268,7 @@ function buildClientState(room: RoomState, player: ServerPlayer): ClientGameStat
     status: room.status,
     myPlayerId: player.id,
     players: publicPlayers,
-    myHand: player.hand,
+    myHand: sortCardsByFunction(player.hand),
     discardPile: room.discardPile,
     deckCount: room.deck.length,
     explodingKittensRemaining: explodingRemaining,
@@ -359,6 +361,7 @@ function buildDeckAndDeal(room: RoomState): void {
       if (dealt) p.hand.push(dealt);
     }
     p.hand.push({ id: uid('card'), type: 'defuse' });
+    p.hand = sortCardsByFunction(p.hand);
   }
 
   const extraDefuses = room.players.length <= 3 ? 2 : 1;
@@ -500,6 +503,7 @@ function resolveReactionWindow(room: RoomState): void {
     const stealIdx = crypto.randomInt(0, target.hand.length);
     const [stolen] = target.hand.splice(stealIdx, 1);
     actor.hand.push(stolen);
+    actor.hand = sortCardsByFunction(actor.hand);
     addLog(
       room,
       `${actor.name} ghép 2 lá giống nhau và rút trộm 1 lá từ tay ${target.name}!`,
@@ -676,6 +680,7 @@ function handleDrawCard(room: RoomState, player: ServerPlayer): void {
   }
 
   player.hand.push(drawn);
+  player.hand = sortCardsByFunction(player.hand);
   addLog(room, `${player.name} đã rút 1 lá bài an toàn.`, 'neutral', false);
   room.turnsRemaining -= 1;
   if (room.turnsRemaining <= 0) {
@@ -771,6 +776,11 @@ function handlePlayCards(
   const targetSuffix = target ? ` nhắm vào ${target.name}` : '';
   addLog(room, `${player.name} đánh ${actionLabel}${targetSuffix}.`, 'action', true);
 
+  const otherAliveHumans = room.players.some(
+    (p) => p.alive && !p.isBot && p.id !== player.id
+  );
+  const windowMs = otherAliveHumans ? REACTION_WINDOW_MS : REACTION_WINDOW_SOLO_BOT_MS;
+
   room.pending = {
     kind: 'reaction_window',
     actionId: uid('act'),
@@ -783,11 +793,11 @@ function handlePlayCards(
     comboType,
     primaryType,
     nopeCount: 0,
-    expiresAt: Date.now() + REACTION_WINDOW_MS,
+    expiresAt: Date.now() + windowMs,
     passedPlayerIds: [],
   };
 
-  schedulePendingTimeout(room, REACTION_WINDOW_MS, () => resolveReactionWindow(room));
+  schedulePendingTimeout(room, windowMs, () => resolveReactionWindow(room));
   broadcastRoom(room);
   scheduleBotIfNeeded(room);
   return null;
@@ -798,6 +808,9 @@ function handlePlayNope(room: RoomState, player: ServerPlayer, cardId: string): 
     return 'Không có hành động nào đang chờ để Chặn Đứng.';
   }
   if (!player.alive) return 'Bạn đã bị loại khỏi ván đấu.';
+  if (room.pending.nopeCount === 0 && room.pending.actorId === player.id) {
+    return 'Hãy đợi đối thủ phản ứng hoặc nhấn Cho qua.';
+  }
   const cardIdx = player.hand.findIndex((c) => c.id === cardId && c.type === 'nope');
   if (cardIdx === -1) return 'Bạn không có lá Chặn Đứng trên tay.';
 
