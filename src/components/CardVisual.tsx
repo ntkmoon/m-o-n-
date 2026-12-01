@@ -184,14 +184,14 @@ export const CardVisual: React.FC<CardVisualProps> = ({
         </span>
       </div>
 
-      <div className="relative flex-1 w-full bg-[#F5F0E6] overflow-hidden flex items-center justify-center p-1">
+      <div className="relative flex-1 w-full bg-white overflow-hidden flex items-center justify-center p-1">
         {artUrl && !imgFailed ? (
           <img
             src={artUrl}
             alt={meta.name}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover rounded"
+            className="w-full h-full object-contain rounded"
             draggable={false}
           />
         ) : (
