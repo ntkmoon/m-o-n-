@@ -142,11 +142,17 @@ export const GameTable: React.FC<GameTableProps> = ({
 
     const handleScroll = () => updateHandScrollState();
     const handleResize = () => updateHandScrollState();
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => updateHandScrollState())
+        : null;
+    resizeObserver?.observe(el);
 
     el.addEventListener('wheel', handleWheel, { passive: false });
     el.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleResize);
     return () => {
+      resizeObserver?.disconnect();
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
@@ -425,12 +431,177 @@ export const GameTable: React.FC<GameTableProps> = ({
     handScrollRef.current?.scrollBy({ left: offset, behavior: 'smooth' });
   };
 
+  const renderChronicleFilters = (compact: boolean = false) => (
+    <div
+      className={`${
+        compact ? 'px-4 py-2.5' : 'px-5 py-3'
+      } border-b border-amber-100 bg-amber-50/50 flex flex-wrap items-center justify-between gap-2`}
+    >
+      <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
+        <button
+          type="button"
+          onClick={() => setSelectedRoundFilter('all')}
+          className={`px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            selectedRoundFilter === 'all'
+              ? 'bg-[#2D221E] text-white'
+              : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
+          }`}
+        >
+          Tất cả
+        </button>
+        {availableRoundNumbers.map((rNum) => (
+          <button
+            key={rNum}
+            type="button"
+            onClick={() => setSelectedRoundFilter(rNum)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              selectedRoundFilter === rNum
+                ? 'bg-amber-400 text-[#2D221E]'
+                : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
+            }`}
+          >
+            R{rNum}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setRoundSortDesc((v) => !v)}
+          className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-[#4A3B34] hover:bg-amber-50 cursor-pointer whitespace-nowrap shrink-0"
+        >
+          {roundSortDesc ? 'Mới nhất trước' : 'Từ Round 1'}
+        </button>
+        {speechSupported && visibleRounds.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const fullScript = visibleRounds
+                .map(
+                  (grp) =>
+                    `Round ${grp.round}. ${grp.entries.map((e) => e.text).join('. ')}`
+                )
+                .join('. ');
+              toggleSpeakText('all', fullScript);
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              speakingKey === 'all'
+                ? 'bg-rose-500 text-white'
+                : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+            }`}
+          >
+            {speakingKey === 'all' ? (
+              <>
+                <Square className="w-3 h-3 fill-current" />
+                <span>Dừng</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{compact ? 'Đọc' : 'Đọc toàn bộ'}</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderChronicleTimeline = (compact: boolean = false) => (
+    <div className={`flex-1 overflow-y-auto ${compact ? 'px-4 py-3 space-y-4' : 'px-5 py-4 space-y-6'}`}>
+      {visibleRounds.length === 0 && (
+        <div className="py-10 text-center text-xs sm:text-sm text-[#6B5B53]">
+          Chưa có diễn biến nào được ghi nhận.
+        </div>
+      )}
+
+      {visibleRounds.map((grp, groupIdx) => {
+        const roundKey = `round-${grp.round}`;
+        const roundSpeech = `Round ${grp.round}. ${grp.entries.map((e) => e.text).join('. ')}`;
+
+        return (
+          <section
+            key={grp.round}
+            className={groupIdx > 0 ? (compact ? 'pt-4 border-t border-amber-200/80' : 'pt-5 border-t border-amber-200/80') : ''}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-[#2D221E]">
+                <span>Round {grp.round}</span>
+                <span aria-hidden="true" className="text-[#8D7B71]">·</span>
+                <span className="text-xs font-medium text-[#6B5B53] tabular-nums">
+                  {grp.entries.length} diễn biến
+                </span>
+              </div>
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={() => toggleSpeakText(roundKey, roundSpeech)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-semibold text-[#4A3B34] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {speakingKey === roundKey ? (
+                    <>
+                      <Square className="w-2.5 h-2.5 fill-current text-rose-600" />
+                      <span>Dừng</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3 h-3 text-amber-700" />
+                      <span>{compact ? `Đọc R${grp.round}` : `Đọc Round ${grp.round}`}</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            <ol className="space-y-1.5">
+              {grp.entries.map((entry, idx) => (
+                <li
+                  key={entry.id}
+                  className={`flex items-baseline gap-2 leading-relaxed ${
+                    compact ? 'text-xs' : 'text-xs sm:text-sm gap-3'
+                  }`}
+                >
+                  <span className="w-5 text-right font-mono text-[11px] tabular-nums text-[#8D7B71] shrink-0">
+                    {idx + 1}.
+                  </span>
+                  <span
+                    className={`flex-1 font-medium ${
+                      entry.tone === 'danger' || entry.tone === 'nope'
+                        ? 'text-rose-600 font-semibold'
+                        : entry.tone === 'success'
+                        ? 'text-emerald-700 font-semibold'
+                        : entry.tone === 'action'
+                        ? 'text-[#2D221E]'
+                        : 'text-[#5C4D45]'
+                    }`}
+                  >
+                    {entry.text}
+                  </span>
+                  <span className="text-[10px] font-mono tabular-nums text-[#8D7B71] shrink-0">
+                    {new Date(entry.timestamp).toLocaleTimeString('vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div
-      className={`relative h-screen w-full overflow-hidden flex flex-col justify-between bg-[linear-gradient(135deg,#FFF8E6_0%,#FFF0F4_50%,#E8FAF1_100%)] text-[#2D221E] ${
+      className={`relative h-screen w-full overflow-hidden flex bg-[linear-gradient(135deg,#FFF8E6_0%,#FFF0F4_50%,#E8FAF1_100%)] text-[#2D221E] ${
         boomShake ? 'animate-boom-shake' : ''
       }`}
     >
+      {/* Left Playfield Column */}
+      <div className="relative flex-1 min-w-0 h-full flex flex-col justify-between">
       {/* Bright Cozy Ambient Glows */}
       <div
         aria-hidden="true"
@@ -513,7 +684,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               if (showLogs) stopSpeech();
               setShowLogs((v) => !v);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/90 border border-amber-200 text-xs font-bold text-[#2D221E] shadow-xs hover:bg-amber-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/90 border border-amber-200 text-xs font-bold text-[#2D221E] shadow-xs hover:bg-amber-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             title="Đọc diễn biến theo Round"
             aria-label="Mở diễn biến trận đấu theo round"
           >
@@ -859,8 +1030,29 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </div>
       </section>
+      </div>
 
-      {/* ROUND-BY-ROUND MATCH CHRONICLE MODAL */}
+      {/* PERSISTENT DESKTOP SIDEBAR: ROUND-BY-ROUND MATCH CHRONICLE */}
+      <aside
+        aria-label="Diễn biến trận đấu theo Round"
+        className="hidden lg:flex w-80 xl:w-[360px] shrink-0 h-full border-l border-amber-200/80 bg-[#FFFDF9]/90 backdrop-blur-sm flex-col relative z-20"
+      >
+        <div className="px-4 py-3.5 border-b border-amber-100 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#2D221E] font-[family-name:var(--font-display)] flex items-center gap-1.5">
+              <History className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Diễn biến theo Round</span>
+            </h2>
+            <p className="text-[11px] text-[#6B5B53] tabular-nums mt-0.5">
+              Round {state.currentRound} · {state.logs.length} sự kiện
+            </p>
+          </div>
+        </div>
+        {renderChronicleFilters(true)}
+        {renderChronicleTimeline(true)}
+      </aside>
+
+      {/* ROUND-BY-ROUND MATCH CHRONICLE MODAL (Mobile/Tablet or Game-Over Review) */}
       {showLogs && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-[#2D221E]/45 p-3 sm:p-6"
@@ -890,163 +1082,8 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-
-            {/* Filter tabs + Sort + Voice Readout */}
-            <div className="px-5 py-3 border-b border-amber-100 bg-amber-50/50 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedRoundFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    selectedRoundFilter === 'all'
-                      ? 'bg-[#2D221E] text-white'
-                      : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
-                  }`}
-                >
-                  Tất cả
-                </button>
-                {availableRoundNumbers.map((rNum) => (
-                  <button
-                    key={rNum}
-                    type="button"
-                    onClick={() => setSelectedRoundFilter(rNum)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      selectedRoundFilter === rNum
-                        ? 'bg-amber-400 text-[#2D221E]'
-                        : 'bg-white text-[#5C4D45] border border-amber-200 hover:bg-amber-100/60'
-                    }`}
-                  >
-                    R{rNum}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setRoundSortDesc((v) => !v)}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-[#4A3B34] hover:bg-amber-50 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {roundSortDesc ? 'Mới nhất trước' : 'Từ Round 1'}
-                </button>
-                {speechSupported && visibleRounds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const fullScript = visibleRounds
-                        .map(
-                          (grp) =>
-                            `Round ${grp.round}. ${grp.entries.map((e) => e.text).join('. ')}`
-                        )
-                        .join('. ');
-                      toggleSpeakText('all', fullScript);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      speakingKey === 'all'
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-emerald-500 hover:bg-emerald-600 text-white'
-                    }`}
-                  >
-                    {speakingKey === 'all' ? (
-                      <>
-                        <Square className="w-3.5 h-3.5 fill-current" />
-                        <span>Dừng đọc</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-3.5 h-3.5" />
-                        <span>Đọc toàn bộ</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Rounds Timeline */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
-              {visibleRounds.length === 0 && (
-                <div className="py-10 text-center text-sm text-[#6B5B53]">
-                  Chưa có diễn biến nào được ghi nhận.
-                </div>
-              )}
-
-              {visibleRounds.map((grp, groupIdx) => {
-                const roundKey = `round-${grp.round}`;
-                const roundSpeech = `Round ${grp.round}. ${grp.entries
-                  .map((e) => e.text)
-                  .join('. ')}`;
-
-                return (
-                  <section
-                    key={grp.round}
-                    className={groupIdx > 0 ? 'pt-5 border-t border-amber-200/80' : ''}
-                  >
-                    <div className="flex items-center justify-between gap-3 mb-3">
-                      <div className="flex items-center gap-2 text-sm font-extrabold text-[#2D221E]">
-                        <span>Round {grp.round}</span>
-                        <span aria-hidden="true" className="text-[#8D7B71]">·</span>
-                        <span className="text-xs font-medium text-[#6B5B53] tabular-nums">
-                          {grp.entries.length} diễn biến
-                        </span>
-                      </div>
-                      {speechSupported && (
-                        <button
-                          type="button"
-                          onClick={() => toggleSpeakText(roundKey, roundSpeech)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-[#4A3B34] cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          {speakingKey === roundKey ? (
-                            <>
-                              <Square className="w-3 h-3 fill-current text-rose-600" />
-                              <span>Dừng</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="w-3.5 h-3.5 text-amber-700" />
-                              <span>Đọc Round {grp.round}</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    <ol className="space-y-2">
-                      {grp.entries.map((entry, idx) => (
-                        <li
-                          key={entry.id}
-                          className="flex items-baseline gap-3 text-xs sm:text-sm leading-relaxed"
-                        >
-                          <span className="w-6 text-right font-mono text-[11px] tabular-nums text-[#8D7B71] shrink-0">
-                            {idx + 1}.
-                          </span>
-                          <span
-                            className={`flex-1 font-medium ${
-                              entry.tone === 'danger' || entry.tone === 'nope'
-                                ? 'text-rose-600 font-semibold'
-                                : entry.tone === 'success'
-                                ? 'text-emerald-700 font-semibold'
-                                : entry.tone === 'action'
-                                ? 'text-[#2D221E]'
-                                : 'text-[#5C4D45]'
-                            }`}
-                          >
-                            {entry.text}
-                          </span>
-                          <span className="text-[11px] font-mono tabular-nums text-[#8D7B71] shrink-0">
-                            {new Date(entry.timestamp).toLocaleTimeString('vi-VN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              second: '2-digit',
-                            })}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                );
-              })}
-            </div>
+            {renderChronicleFilters(false)}
+            {renderChronicleTimeline(false)}
           </div>
         </div>
       )}
