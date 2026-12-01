@@ -159,6 +159,14 @@ function sendSocket(ws: WebSocket | null, msg: ServerMessage): void {
   }
 }
 
+function setEventBanner(
+  room: RoomState,
+  text: string,
+  tone: LogEntry['tone'] = 'neutral'
+): void {
+  room.lastEventBanner = { id: uid('bnr'), text, tone };
+}
+
 function addLog(
   room: RoomState,
   text: string,
@@ -319,7 +327,7 @@ function checkWinner(room: RoomState): boolean {
     room.status = 'GAME_OVER';
     room.winnerId = alive[0]?.id ?? null;
     if (alive[0]) {
-      addLog(room, `${alive[0].name} sống sót cuối cùng và giành chiến thắng!`, 'success', true);
+      addLog(room, `${alive[0].name} chiến thắng ván đấu!`, 'success', true);
     }
     broadcastRoom(room);
     return true;
@@ -335,12 +343,6 @@ function advanceTurn(room: RoomState, nextTurns: number = 1): void {
     if (room.roundVisitedIds.has(nextPlayer.id)) {
       room.roundNumber += 1;
       room.roundVisitedIds = new Set([nextPlayer.id]);
-      addLog(
-        room,
-        `Bắt đầu Round ${room.roundNumber} — Lượt của ${nextPlayer.name}.`,
-        'neutral',
-        false
-      );
     } else {
       room.roundVisitedIds.add(nextPlayer.id);
     }
@@ -404,7 +406,7 @@ function buildDeckAndDeal(room: RoomState): void {
   const starter = room.players[room.currentTurnIndex];
   room.roundVisitedIds = new Set(starter ? [starter.id] : []);
   room.status = 'PLAYING';
-  addLog(room, `Ván đấu bắt đầu! ${starter.name} đi lượt đầu tiên (Round 1).`, 'action', true);
+  setEventBanner(room, `Ván đấu bắt đầu! ${starter.name} đi lượt đầu tiên.`, 'action');
 }
 
 function schedulePendingTimeout(room: RoomState, ms: number, handler: () => void): void {
@@ -436,7 +438,7 @@ function resolveReactionWindow(room: RoomState): void {
   if (reaction.nopeCount % 2 === 1) {
     addLog(
       room,
-      `${reaction.actionLabel} của ${actor.name} đã bị Chặn Đứng!`,
+      `${actor.name} đánh ${reaction.actionLabel} → bị ${reaction.lastNoperName ?? 'đối thủ'} Chặn Đứng!`,
       'nope',
       true
     );
@@ -445,10 +447,12 @@ function resolveReactionWindow(room: RoomState): void {
     return;
   }
 
+  const nopeNote = reaction.nopeCount > 0 ? ' (lật kèo Chặn Đứng!)' : '';
+
   if (reaction.comboType === 'single') {
     const type = reaction.primaryType;
     if (type === 'skip') {
-      addLog(room, `${actor.name} dùng Bỏ Lượt và không phải rút bài.`, 'action', true);
+      addLog(room, `${actor.name} dùng Bỏ Lượt${nopeNote}.`, 'action', true);
       room.turnsRemaining -= 1;
       if (room.turnsRemaining <= 0) {
         advanceTurn(room, 1);
@@ -464,7 +468,7 @@ function resolveReactionWindow(room: RoomState): void {
       const victim = room.players[nextIdx];
       addLog(
         room,
-        `${actor.name} tung Tấn Công! ${victim.name} phải đi ${nextTurns} lượt liên tiếp!`,
+        `${actor.name} dùng Tấn Công → ${victim.name} đi ${nextTurns} lượt${nopeNote}.`,
         'danger',
         true
       );
@@ -476,7 +480,7 @@ function resolveReactionWindow(room: RoomState): void {
     if (type === 'shuffle') {
       room.deck = secureShuffle(room.deck);
       room.futurePeekByPlayer = {};
-      addLog(room, `${actor.name} đã Xào Bài! Thứ tự xấp bài rút đã thay đổi.`, 'action', true);
+      addLog(room, `${actor.name} dùng Xào Bài${nopeNote}.`, 'action', true);
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
       return;
@@ -484,7 +488,7 @@ function resolveReactionWindow(room: RoomState): void {
 
     if (type === 'see_the_future') {
       room.futurePeekByPlayer[actor.id] = room.deck.slice(0, 3);
-      addLog(room, `${actor.name} đã dùng Tiên Tri soi 3 lá trên cùng.`, 'action', true);
+      addLog(room, `${actor.name} dùng Tiên Tri (soi 3 lá đầu)${nopeNote}.`, 'action', true);
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
       return;
@@ -493,7 +497,7 @@ function resolveReactionWindow(room: RoomState): void {
     if (type === 'favor') {
       const target = room.players.find((p) => p.id === reaction.targetId);
       if (!target || !target.alive || target.hand.length === 0) {
-        addLog(room, `${actor.name} dùng Xin Xỏ nhưng mục tiêu không có bài.`, 'neutral', true);
+        addLog(room, `${actor.name} dùng Xin Xỏ nhưng mục tiêu hết bài.`, 'neutral', true);
         broadcastRoom(room);
         scheduleBotIfNeeded(room);
         return;
@@ -506,7 +510,7 @@ function resolveReactionWindow(room: RoomState): void {
         targetName: target.name,
         expiresAt: Date.now() + CHOICE_TIMEOUT_MS,
       };
-      addLog(room, `${actor.name} Xin Xỏ ${target.name} 1 lá bài!`, 'action', true);
+      setEventBanner(room, `${actor.name} Xin Xỏ ${target.name} 1 lá bài!`, 'action');
       schedulePendingTimeout(room, CHOICE_TIMEOUT_MS, () => autoResolveFavor(room));
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
@@ -515,7 +519,7 @@ function resolveReactionWindow(room: RoomState): void {
   } else if (reaction.comboType === 'pair') {
     const target = room.players.find((p) => p.id === reaction.targetId);
     if (!target || !target.alive || target.hand.length === 0) {
-      addLog(room, `${actor.name} tung bộ đôi nhưng mục tiêu không còn bài.`, 'neutral', true);
+      addLog(room, `${actor.name} dùng ${reaction.actionLabel} nhưng mục tiêu hết bài.`, 'neutral', true);
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
       return;
@@ -526,7 +530,7 @@ function resolveReactionWindow(room: RoomState): void {
     actor.hand = sortCardsByFunction(actor.hand);
     addLog(
       room,
-      `${actor.name} ghép 2 lá giống nhau và rút trộm 1 lá từ tay ${target.name}!`,
+      `${actor.name} dùng ${reaction.actionLabel} cướp 1 lá từ ${target.name}${nopeNote}.`,
       'action',
       true
     );
@@ -536,7 +540,7 @@ function resolveReactionWindow(room: RoomState): void {
   } else if (reaction.comboType === 'triple') {
     const target = room.players.find((p) => p.id === reaction.targetId);
     if (!target || !target.alive || target.hand.length === 0) {
-      addLog(room, `${actor.name} tung bộ ba nhưng mục tiêu không còn bài.`, 'neutral', true);
+      addLog(room, `${actor.name} dùng ${reaction.actionLabel} nhưng mục tiêu hết bài.`, 'neutral', true);
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
       return;
@@ -549,11 +553,11 @@ function resolveReactionWindow(room: RoomState): void {
       targetName: target.name,
       expiresAt: Date.now() + CHOICE_TIMEOUT_MS,
     };
-    addLog(room, `${actor.name} tung bộ ba, đang chỉ định tên lá bài muốn cướp từ ${target.name}!`, 'action', true);
+    setEventBanner(room, `${actor.name} tung ${reaction.actionLabel} nhắm vào ${target.name}!`, 'action');
     schedulePendingTimeout(room, CHOICE_TIMEOUT_MS, () => {
       if (room.pending?.kind === 'three_pair_pick') {
         room.pending = null;
-        addLog(room, `${actor.name} hết giờ chọn lá cho bộ ba.`, 'neutral', true);
+        addLog(room, `${actor.name} dùng Bộ ba nhưng hết giờ chọn.`, 'neutral', true);
         broadcastRoom(room);
         scheduleBotIfNeeded(room);
       }
@@ -567,7 +571,7 @@ function resolveReactionWindow(room: RoomState): void {
       (c) => c.type !== 'exploding_kitten' && !playedIds.has(c.id)
     );
     if (pool.length === 0) {
-      addLog(room, `${actor.name} đánh bộ 5 lá khác nhau nhưng chồng bài bỏ chưa có lá hợp lệ.`, 'neutral', true);
+      addLog(room, `${actor.name} dùng Bộ 5 khác loại nhưng chồng bài bỏ chưa có lá hợp lệ.`, 'neutral', true);
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
       return;
@@ -579,11 +583,11 @@ function resolveReactionWindow(room: RoomState): void {
       availableCards: pool,
       expiresAt: Date.now() + CHOICE_TIMEOUT_MS,
     };
-    addLog(room, `${actor.name} kích hoạt bộ 5 lá khác nhau để nhặt lại 1 lá từ chồng bài bỏ!`, 'success', true);
+    setEventBanner(room, `${actor.name} kích hoạt Bộ 5 khác loại để nhặt bài bỏ!`, 'success');
     schedulePendingTimeout(room, CHOICE_TIMEOUT_MS, () => {
       if (room.pending?.kind === 'five_combo_pick') {
         room.pending = null;
-        addLog(room, `${actor.name} hết giờ chọn lá từ chồng bài bỏ.`, 'neutral', true);
+        addLog(room, `${actor.name} dùng Bộ 5 khác loại nhưng hết giờ chọn.`, 'neutral', true);
         broadcastRoom(room);
         scheduleBotIfNeeded(room);
       }
@@ -607,7 +611,7 @@ function autoResolveFavor(room: RoomState): void {
     const idx = crypto.randomInt(0, target.hand.length);
     const [card] = target.hand.splice(idx, 1);
     actor.hand.push(card);
-    addLog(room, `${target.name} đã đưa 1 lá bài cho ${actor.name}.`, 'action', true);
+    addLog(room, `${actor.name} dùng Xin Xỏ lấy 1 lá từ ${target.name}.`, 'action', true);
   }
   broadcastRoom(room);
   scheduleBotIfNeeded(room);
@@ -634,7 +638,7 @@ function completeDefuseInsert(room: RoomState, playerId: string, insertIndex: nu
   room.deck.splice(clamped, 0, card);
   room.futurePeekByPlayer = {};
 
-  addLog(room, `${playerName} đã Gỡ Bom thành công và giấu Mèo Nổ vào lại xấp bài!`, 'success', true);
+  addLog(room, `SUÝT NỔ! ${playerName} rút phải Mèo Nổ và dùng Gỡ Bom giấu lại xấp bài.`, 'success', true);
   room.turnsRemaining -= 1;
   if (room.turnsRemaining <= 0) {
     advanceTurn(room, 1);
@@ -671,11 +675,10 @@ function handleDrawCard(room: RoomState, player: ServerPlayer): void {
         explodingCard: drawn,
         expiresAt: Date.now() + CHOICE_TIMEOUT_MS,
       };
-      addLog(
+      setEventBanner(
         room,
         `SUÝT NỔ! ${player.name} rút trúng Mèo Nổ nhưng kịp dùng Gỡ Bom!`,
-        'success',
-        true
+        'success'
       );
       schedulePendingTimeout(room, CHOICE_TIMEOUT_MS, () => autoResolveDefuse(room));
       broadcastRoom(room);
@@ -688,7 +691,7 @@ function handleDrawCard(room: RoomState, player: ServerPlayer): void {
     player.hand = [];
     addLog(
       room,
-      `BÙM! ${player.name} rút trúng Mèo Nổ và không có Gỡ Bom — bị loại khỏi cuộc chơi!`,
+      `BÙM! ${player.name} rút phải Mèo Nổ và bị loại!`,
       'danger',
       true
     );
@@ -701,7 +704,7 @@ function handleDrawCard(room: RoomState, player: ServerPlayer): void {
 
   player.hand.push(drawn);
   player.hand = sortCardsByFunction(player.hand);
-  addLog(room, `${player.name} đã rút 1 lá bài an toàn.`, 'neutral', false);
+  setEventBanner(room, `${player.name} đã rút 1 lá bài an toàn.`, 'neutral');
   room.turnsRemaining -= 1;
   if (room.turnsRemaining <= 0) {
     advanceTurn(room, 1);
@@ -794,7 +797,7 @@ function handlePlayCards(
   room.discardPile.push(...selected);
 
   const targetSuffix = target ? ` nhắm vào ${target.name}` : '';
-  addLog(room, `${player.name} đánh ${actionLabel}${targetSuffix}.`, 'action', true);
+  setEventBanner(room, `${player.name} đánh ${actionLabel}${targetSuffix}.`, 'action');
 
   const otherAliveHumans = room.players.some(
     (p) => p.alive && !p.isBot && p.id !== player.id
@@ -842,11 +845,10 @@ function handlePlayNope(room: RoomState, player: ServerPlayer, cardId: string): 
   room.pending.passedPlayerIds = [];
 
   const isCancelled = room.pending.nopeCount % 2 === 1;
-  addLog(
+  setEventBanner(
     room,
     `${player.name} tung CHẶN ĐỨNG! (${isCancelled ? 'Hành động đang bị hủy' : 'Lật kèo! Hành động được giữ lại'})`,
-    'nope',
-    true
+    'nope'
   );
 
   schedulePendingTimeout(room, REACTION_RESET_MS, () => resolveReactionWindow(room));
@@ -995,14 +997,14 @@ function handleThreePairDemand(room: RoomState, player: ServerPlayer, cardType: 
       player.hand.push(stolen);
       addLog(
         room,
-        `${player.name} đoán trúng và lấy được lá ${CARD_CATALOG[cardType].name} từ ${target.name}!`,
+        `${player.name} dùng Bộ ba cướp được ${CARD_CATALOG[cardType].name} từ ${target.name}!`,
         'success',
         true
       );
     } else {
       addLog(
         room,
-        `${player.name} đòi lá ${CARD_CATALOG[cardType].name} nhưng ${target.name} không có!`,
+        `${player.name} dùng Bộ ba đòi ${CARD_CATALOG[cardType].name} từ ${target.name} nhưng không có.`,
         'neutral',
         true
       );
@@ -1033,7 +1035,7 @@ function handleFiveComboTake(room: RoomState, player: ServerPlayer, cardId: stri
   room.pending = null;
   addLog(
     room,
-    `${player.name} đã lấy lại lá ${CARD_CATALOG[taken.type].name} từ chồng bài bỏ.`,
+    `${player.name} dùng Bộ 5 khác loại nhặt lại ${CARD_CATALOG[taken.type].name}.`,
     'success',
     true
   );
@@ -1054,14 +1056,14 @@ function removePlayerFromLobbyOrDisconnect(room: RoomState, player: ServerPlayer
     if (player.isHost) {
       remainingHumans[0].isHost = true;
     }
-    addLog(room, `${player.name} đã rời phòng.`, 'neutral', false);
+    setEventBanner(room, `${player.name} đã rời phòng.`, 'neutral');
     broadcastRoom(room);
     return;
   }
 
   player.connected = false;
   player.socket = null;
-  addLog(room, `${player.name} tạm mất kết nối.`, 'neutral', false);
+  setEventBanner(room, `${player.name} tạm mất kết nối.`, 'neutral');
   broadcastRoom(room);
 }
 
@@ -1476,7 +1478,7 @@ async function startServer(): Promise<void> {
           room.pending = null;
           if (actor && actor.alive) {
             actor.hand.push(given);
-            addLog(room, `${player.name} đã đưa 1 lá bài cho ${actor.name}.`, 'action', true);
+            addLog(room, `${actor.name} dùng Xin Xỏ lấy 1 lá từ ${player.name}.`, 'action', true);
           }
           broadcastRoom(room);
           scheduleBotIfNeeded(room);

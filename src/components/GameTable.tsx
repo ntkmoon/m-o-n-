@@ -512,7 +512,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     <div className={`flex-1 overflow-y-auto ${compact ? 'px-4 py-3 space-y-4' : 'px-5 py-4 space-y-6'}`}>
       {visibleRounds.length === 0 && (
         <div className="py-10 text-center text-xs sm:text-sm text-[#6B5B53]">
-          Chưa có diễn biến nào được ghi nhận.
+          Chưa có lá chức năng hay sự kiện bom nào được ghi nhận.
         </div>
       )}
 
