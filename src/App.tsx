@@ -108,6 +108,13 @@ export default function App() {
     setErrorMsg(null);
   };
 
+  const handleCloseRoom = () => {
+    sendMessage({ type: 'close_room' });
+    sessionRef.current = null;
+    setGameState(null);
+    setErrorMsg(null);
+  };
+
   return (
     <>
       {!gameState ? (
@@ -142,6 +149,7 @@ export default function App() {
           }
           onStartGame={() => sendMessage({ type: 'start_game' })}
           onLeaveRoom={handleLeaveRoom}
+          onCloseRoom={handleCloseRoom}
         />
       ) : (
         <GameTable
@@ -164,6 +172,7 @@ export default function App() {
           onDismissFuture={() => sendMessage({ type: 'dismiss_future' })}
           onPlayAgain={() => sendMessage({ type: 'play_again' })}
           onLeaveRoom={handleLeaveRoom}
+          onCloseRoom={handleCloseRoom}
         />
       )}
 

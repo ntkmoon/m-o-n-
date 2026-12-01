@@ -1044,7 +1044,9 @@ async function startServer(): Promise<void> {
     const summaries: RoomSummary[] = [];
     for (const room of rooms.values()) {
       if (room.isPrivate) continue;
-      if (room.status === 'GAME_OVER') continue;
+      if (room.status !== 'LOBBY') continue;
+      const hasConnectedHuman = room.players.some((p) => !p.isBot && p.connected);
+      if (!hasConnectedHuman) continue;
       summaries.push({
         code: room.code,
         name: room.name,
@@ -1072,7 +1074,7 @@ async function startServer(): Promise<void> {
     const now = Date.now();
     for (const [code, room] of rooms.entries()) {
       const anyConnectedHuman = room.players.some((p) => !p.isBot && p.connected);
-      if (!anyConnectedHuman && now - room.lastActivityAt > 10 * 60 * 1000) {
+      if (!anyConnectedHuman && now - room.lastActivityAt > 30 * 1000) {
         clearTimers(room);
         rooms.delete(code);
       }
@@ -1255,21 +1257,55 @@ async function startServer(): Promise<void> {
           socketSession.delete(ws);
           if (room.status === 'LOBBY') {
             removePlayerFromLobbyOrDisconnect(room, player);
-          } else {
-            player.alive = false;
-            player.connected = false;
-            player.socket = null;
-            room.discardPile.push(...player.hand);
-            player.hand = [];
-            addLog(room, `${player.name} đã rời trận đấu.`, 'danger', true);
-            if (!checkWinner(room)) {
-              const current = room.players[room.currentTurnIndex];
-              if (current && current.id === player.id) {
-                advanceTurn(room, 1);
+            return;
+          }
+
+          player.alive = false;
+          player.connected = false;
+          player.socket = null;
+          room.discardPile.push(...player.hand);
+          player.hand = [];
+
+          const remainingConnectedHumans = room.players.filter(
+            (p) => !p.isBot && p.connected && p.id !== player.id
+          );
+          if (remainingConnectedHumans.length === 0) {
+            clearTimers(room);
+            rooms.delete(room.code);
+            return;
+          }
+
+          if (player.isHost) {
+            player.isHost = false;
+            remainingConnectedHumans[0].isHost = true;
+          }
+
+          addLog(room, `${player.name} đã rời trận đấu.`, 'danger', true);
+          if (!checkWinner(room)) {
+            const current = room.players[room.currentTurnIndex];
+            if (current && current.id === player.id) {
+              advanceTurn(room, 1);
+            }
+            broadcastRoom(room);
+          }
+          return;
+        }
+
+        case 'close_room': {
+          if (!player.isHost) {
+            sendSocket(ws, { type: 'error_notice', message: 'Chỉ chủ phòng mới có thể hủy phòng.' });
+            return;
+          }
+          clearTimers(room);
+          for (const p of room.players) {
+            if (!p.isBot && p.socket) {
+              socketSession.delete(p.socket);
+              if (p.id !== player.id) {
+                sendSocket(p.socket, { type: 'room_closed', reason: 'Chủ phòng đã hủy phòng chơi.' });
               }
-              broadcastRoom(room);
             }
           }
+          rooms.delete(room.code);
           return;
         }
 

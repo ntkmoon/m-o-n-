@@ -6,7 +6,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
-  Trophy,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -16,6 +16,7 @@ import { soundEngine } from '../lib/sound.ts';
 import { CARD_CATALOG, type Card, type CardType, type ClientGameState } from '../shared/types.ts';
 import { AvatarCat } from './AvatarCat.tsx';
 import { CardBack, CardVisual } from './CardVisual.tsx';
+import { CatLogo } from './CatLogo.tsx';
 
 interface GameTableProps {
   state: ClientGameState;
@@ -33,6 +34,7 @@ interface GameTableProps {
   onDismissFuture: () => void;
   onPlayAgain: () => void;
   onLeaveRoom: () => void;
+  onCloseRoom: () => void;
 }
 
 const DEMANDABLE_TYPES: CardType[] = [
@@ -66,8 +68,10 @@ export const GameTable: React.FC<GameTableProps> = ({
   onDismissFuture,
   onPlayAgain,
   onLeaveRoom,
+  onCloseRoom,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [inspectedType, setInspectedType] = useState<CardType | null>(null);
   const [targetId, setTargetId] = useState<string>('');
   const [showLogs, setShowLogs] = useState(false);
   const [boomShake, setBoomShake] = useState(false);
@@ -91,13 +95,11 @@ export const GameTable: React.FC<GameTableProps> = ({
     return () => clearInterval(interval);
   }, [state.pendingAction]);
 
-  // Clear invalid selected IDs when hand changes
   useEffect(() => {
     const handSet = new Set(state.myHand.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
   }, [state.myHand]);
 
-  // Audio & tactile feedback on state changes
   useEffect(() => {
     if (state.currentTurnPlayerId === state.myPlayerId && prevTurnRef.current !== state.myPlayerId) {
       soundEngine.playTurnDing();
@@ -134,6 +136,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   }, [state.lastEventBanner]);
 
   const me = state.players.find((p) => p.id === state.myPlayerId);
+  const isHost = Boolean(me?.isHost);
   const myIndex = state.players.findIndex((p) => p.id === state.myPlayerId);
   const opponents = useMemo(() => {
     if (myIndex === -1) return state.players;
@@ -172,7 +175,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               ? 'Chặn Đứng chỉ dùng khi có người vừa đánh bài'
               : c.type === 'defuse'
               ? 'Gỡ Bom tự kích hoạt khi bạn rút trúng Mèo Nổ'
-              : `${meta.name} cần ghép ít nhất 2 lá giống nhau`,
+              : `${meta.name} cần ghép 2 hoặc 3 lá giống nhau`,
         };
       }
       return {
@@ -220,7 +223,8 @@ export const GameTable: React.FC<GameTableProps> = ({
     }
   }, [selectionEvaluation.needsTarget, aliveOpponentsWithCards, targetId]);
 
-  const toggleCard = (id: string) => {
+  const toggleCard = (id: string, type: CardType) => {
+    setInspectedType(type);
     if (!isMyTurn) return;
     setSelectedIds((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id);
@@ -270,6 +274,8 @@ export const GameTable: React.FC<GameTableProps> = ({
       : 0;
   const winner = state.players.find((p) => p.id === state.winnerId);
 
+  const activeInspectMeta = inspectedType ? CARD_CATALOG[inspectedType] : null;
+
   return (
     <div
       className={`relative h-screen w-full overflow-hidden flex flex-col justify-between bg-[#081C16] ${
@@ -285,16 +291,19 @@ export const GameTable: React.FC<GameTableProps> = ({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,rgba(13,54,40,0.45)_0%,rgba(5,16,12,0.92)_88%)]"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,rgba(14,58,42,0.45)_0%,rgba(5,16,12,0.92)_88%)]"
       />
 
       {/* TOP PERIMETER: Room controls + Opponents */}
       <header className="relative z-20 px-4 sm:px-6 pt-3 pb-2 flex items-start justify-between gap-4">
-        <div className="hidden md:flex flex-col text-xs text-emerald-200/80 shrink-0">
-          <span className="font-bold text-sm text-[#FAF8F4] font-[family-name:var(--font-display)]">
-            {state.roomName}
-          </span>
-          <span className="font-mono tabular-nums">Mã phòng: {state.roomCode}</span>
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <CatLogo size={38} />
+          <div className="flex flex-col text-xs text-emerald-200/80">
+            <span className="font-bold text-sm text-[#FFFDF7] font-[family-name:var(--font-display)]">
+              {state.roomName}
+            </span>
+            <span className="font-mono tabular-nums">Mã: {state.roomCode}</span>
+          </div>
         </div>
 
         {/* Opponents Row */}
@@ -313,24 +322,24 @@ export const GameTable: React.FC<GameTableProps> = ({
                 onClick={() => {
                   if (selectableTarget) setTargetId(opp.id);
                 }}
-                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border transition-transform duration-150 text-left ${
+                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border transition-transform duration-150 text-left ${
                   !opp.alive
-                    ? 'bg-[#071611]/60 border-red-900/50 opacity-60'
+                    ? 'bg-[#071611]/60 border-rose-900/50 opacity-60'
                     : isTargeted
                     ? 'bg-amber-950/85 border-amber-400 ring-2 ring-amber-400/50 scale-[1.03]'
                     : isTurn
                     ? 'bg-[#123529]/95 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
-                    : 'bg-[#0C241C]/90 border-emerald-800/70'
+                    : 'bg-[#0C241C]/90 border-emerald-700/60'
                 } ${selectableTarget ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default'}`}
               >
-                <AvatarCat index={opp.avatarIndex} alive={opp.alive} size={36} />
+                <AvatarCat index={opp.avatarIndex} alive={opp.alive} size={38} />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#FAF8F4] max-w-[120px] truncate">
+                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#FFFDF7] max-w-[125px] truncate">
                     <span className="truncate">{opp.name}</span>
                   </div>
                   <div className="text-[11px] font-mono tabular-nums text-emerald-200/80">
                     {!opp.alive ? (
-                      <span className="text-red-300 font-semibold">Đã nổ</span>
+                      <span className="text-rose-300 font-semibold">Đã nổ</span>
                     ) : (
                       <>
                         <span>{opp.cardCount} lá</span>
@@ -354,7 +363,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           <button
             type="button"
             onClick={() => setShowLogs((v) => !v)}
-            className="p-2 rounded-lg bg-[#0C241C]/90 border border-emerald-800/70 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-[#0C241C]/90 border border-emerald-700/60 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
             title="Nhật ký ván đấu"
             aria-label="Mở nhật ký ván đấu"
           >
@@ -363,24 +372,35 @@ export const GameTable: React.FC<GameTableProps> = ({
           <button
             type="button"
             onClick={onOpenRules}
-            className="p-2 rounded-lg bg-[#0C241C]/90 border border-emerald-800/70 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-[#0C241C]/90 border border-emerald-700/60 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
             title="Luật chơi"
             aria-label="Xem luật chơi"
           >
-            <BookOpen className="w-4 h-4" />
+            <BookOpen className="w-4 h-4 text-amber-300" />
           </button>
           <button
             type="button"
             onClick={onToggleMute}
-            className="p-2 rounded-lg bg-[#0C241C]/90 border border-emerald-800/70 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-[#0C241C]/90 border border-emerald-700/60 text-emerald-100 hover:bg-emerald-900 transition-colors cursor-pointer"
             aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
+          {isHost && (
+            <button
+              type="button"
+              onClick={onCloseRoom}
+              className="p-2 rounded-xl bg-rose-950/90 border border-rose-500/50 text-rose-200 hover:bg-rose-900 transition-colors cursor-pointer"
+              title="Hủy phòng"
+              aria-label="Hủy phòng"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onLeaveRoom}
-            className="p-2 rounded-lg bg-[#0C241C]/90 border border-emerald-800/70 text-red-200 hover:bg-red-950/80 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-[#0C241C]/90 border border-emerald-700/60 text-rose-200 hover:bg-rose-950/80 transition-colors cursor-pointer"
             title="Rời bàn"
             aria-label="Rời bàn"
           >
@@ -390,14 +410,14 @@ export const GameTable: React.FC<GameTableProps> = ({
       </header>
 
       {/* CENTER PLAYFIELD (>85% Open Table) */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 gap-4 min-h-0">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 gap-3.5 min-h-0">
         {/* Compact Event / Turn Status Line */}
         <div className="text-center max-w-xl px-4">
           {state.lastEventBanner ? (
             <p
               className={`text-sm font-semibold ${
                 state.lastEventBanner.tone === 'danger'
-                  ? 'text-red-300'
+                  ? 'text-rose-300'
                   : state.lastEventBanner.tone === 'nope'
                   ? 'text-rose-300'
                   : state.lastEventBanner.tone === 'success'
@@ -422,7 +442,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           <div className="flex flex-col items-center gap-2">
             <div className="relative">
               {state.deckCount > 2 && (
-                <div className="pointer-events-none absolute -top-1.5 -left-1.5 w-32 h-46 rounded-xl bg-[#450A0A] border border-red-950 opacity-80" />
+                <div className="pointer-events-none absolute -top-1.5 -left-1.5 w-32 sm:w-36 h-48 sm:h-52 rounded-2xl bg-[#6B102B] border border-rose-950 opacity-85" />
               )}
               <CardBack
                 size="md"
@@ -434,7 +454,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             <div className="text-center text-xs font-mono tabular-nums text-emerald-100/85">
               <span>Còn {state.deckCount} lá</span>
               <span aria-hidden="true"> · </span>
-              <span className={explosionChancePct >= 30 ? 'text-red-300 font-bold' : 'text-amber-300'}>
+              <span className={explosionChancePct >= 30 ? 'text-rose-300 font-bold' : 'text-amber-300'}>
                 {state.explodingKittensRemaining} Mèo Nổ ({explosionChancePct}%)
               </span>
             </div>
@@ -447,7 +467,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <CardVisual type={lastDiscard.type} size="md" />
               </div>
             ) : (
-              <div className="w-32 h-46 rounded-xl border-2 border-dashed border-emerald-700/50 bg-[#071611]/45 flex items-center justify-center text-xs text-emerald-200/45 text-center px-3">
+              <div className="w-32 sm:w-36 h-48 sm:h-52 rounded-2xl border-2 border-dashed border-emerald-700/55 bg-[#071611]/45 flex items-center justify-center text-xs text-emerald-200/50 text-center px-3">
                 Chồng bài bỏ trống
               </div>
             )}
@@ -459,7 +479,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
         {/* Reaction Window Bar (Nope!) */}
         {reaction && (
-          <div className="w-full max-w-lg rounded-xl bg-[#181113]/95 border border-rose-500/60 px-5 py-3.5 shadow-2xl space-y-2.5 animate-card-enter">
+          <div className="w-full max-w-lg rounded-2xl bg-[#1A1014]/95 border border-rose-400/65 px-5 py-3.5 shadow-2xl space-y-2.5 animate-card-enter">
             <div className="flex items-center justify-between gap-3">
               <div className="text-xs sm:text-sm font-semibold text-rose-100">
                 {reaction.nopeCount % 2 === 1 ? (
@@ -487,7 +507,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
             <div className="w-full h-1.5 rounded-full bg-rose-950 overflow-hidden">
               <div
-                className="h-full bg-rose-500 transition-[width] duration-75"
+                className="h-full bg-rose-400 transition-[width] duration-75"
                 style={{ width: `${pendingPct}%` }}
               />
             </div>
@@ -498,7 +518,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   <button
                     type="button"
                     onClick={onPassReaction}
-                    className="px-3.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
                   >
                     Cho qua
                   </button>
@@ -506,7 +526,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <button
                   type="button"
                   onClick={() => onPlayNope(myNopeCard.id)}
-                  className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow cursor-pointer"
+                  className="px-4 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-xs font-bold text-white shadow cursor-pointer"
                 >
                   CHẶN ĐỨNG! (Nope)
                 </button>
@@ -517,16 +537,16 @@ export const GameTable: React.FC<GameTableProps> = ({
       </main>
 
       {/* BOTTOM PERIMETER: Player Action Bar + Hand */}
-      <section className="relative z-20 px-4 sm:px-6 pb-3 pt-2 bg-gradient-to-t from-[#05120D] via-[#05120D]/88 to-transparent">
+      <section className="relative z-20 px-4 sm:px-6 pb-3 pt-2 bg-gradient-to-t from-[#05120D] via-[#05120D]/90 to-transparent">
         {/* Status & Controls Strip */}
-        <div className="mx-auto max-w-5xl flex flex-wrap items-center justify-between gap-3 mb-2.5">
-          <div className="flex items-center gap-3">
-            <AvatarCat index={me?.avatarIndex ?? 0} alive={me?.alive ?? true} size={36} />
-            <div>
+        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-3 mb-1.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <AvatarCat index={me?.avatarIndex ?? 0} alive={me?.alive ?? true} size={38} />
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <span>{me?.name ?? 'Bạn'}</span>
+                <span className="truncate">{me?.name ?? 'Bạn'}</span>
                 {!me?.alive ? (
-                  <span className="text-xs font-semibold text-red-400">· Đã bị loại</span>
+                  <span className="text-xs font-semibold text-rose-400">· Đã bị loại</span>
                 ) : isMyTurn ? (
                   <span className="text-xs font-semibold text-amber-300">
                     · Lượt của bạn{state.turnsRemaining > 1 ? ` (còn ${state.turnsRemaining} lượt)` : ''}
@@ -535,7 +555,11 @@ export const GameTable: React.FC<GameTableProps> = ({
                   <span className="text-xs font-normal text-emerald-200/70">· Đang chờ lượt</span>
                 )}
               </div>
-              <div className="text-xs text-emerald-100/75">{selectionEvaluation.label}</div>
+              <div className="text-xs text-emerald-100/80 truncate">
+                {activeInspectMeta && selectedIds.length === 0
+                  ? `${activeInspectMeta.name}: ${activeInspectMeta.shortDesc}`
+                  : selectionEvaluation.label}
+              </div>
             </div>
           </div>
 
@@ -546,7 +570,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
                 aria-label="Chọn đối thủ mục tiêu"
-                className="rounded-xl bg-[#0C241C] border border-amber-400/70 px-3 py-2 text-xs font-semibold text-amber-200 focus:outline-none"
+                className="rounded-2xl bg-[#0C241C] border border-amber-400/70 px-3 py-2 text-xs font-semibold text-amber-200 focus:outline-none"
               >
                 {aliveOpponentsWithCards.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -560,7 +584,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="px-3 py-2 rounded-xl bg-emerald-950/90 border border-emerald-700/60 text-xs font-medium text-emerald-200 hover:text-white cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-2xl bg-emerald-950/90 border border-emerald-700/60 text-xs font-medium text-emerald-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 Bỏ chọn
               </button>
@@ -571,7 +595,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 type="button"
                 onClick={handleConfirmPlay}
                 disabled={selectionEvaluation.needsTarget && !targetId}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#1C1917] text-xs sm:text-sm font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap"
+                className="px-4 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#1C1917] text-xs sm:text-sm font-extrabold shadow-md transition-colors cursor-pointer whitespace-nowrap"
               >
                 Đánh bài ({selectedIds.length})
               </button>
@@ -581,7 +605,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               <button
                 type="button"
                 onClick={handleDrawClick}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap"
+                className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap"
               >
                 Rút bài ({state.turnsRemaining})
               </button>
@@ -610,7 +634,8 @@ export const GameTable: React.FC<GameTableProps> = ({
                   selected={isSelected}
                   highlight={isStandAlonePlayable && selectedIds.length === 0}
                   disabled={!isMyTurn && !isSelected}
-                  onClick={() => toggleCard(card.id)}
+                  onMouseEnter={() => setInspectedType(card.type)}
+                  onClick={() => toggleCard(card.id, card.type)}
                 />
               );
             })}
@@ -641,7 +666,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 key={entry.id}
                 className={`leading-snug ${
                   entry.tone === 'danger'
-                    ? 'text-red-300'
+                    ? 'text-rose-300'
                     : entry.tone === 'nope'
                     ? 'text-rose-300'
                     : entry.tone === 'success'
@@ -659,7 +684,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: SEE THE FUTURE */}
       {state.futurePeekCards && state.futurePeekCards.length > 0 && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#0D251D] border border-teal-500/60 p-6 shadow-2xl text-center space-y-4">
+          <div className="w-full max-w-lg rounded-3xl bg-[#0D251D] border border-teal-400/60 p-6 shadow-2xl text-center space-y-4">
             <div className="flex items-center justify-center gap-2 text-teal-300 font-bold text-lg">
               <Sparkles className="w-5 h-5" />
               <span>Tiên Tri — 3 lá trên cùng xấp bài</span>
@@ -680,7 +705,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             <button
               type="button"
               onClick={onDismissFuture}
-              className="mt-2 px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-sm font-bold text-white cursor-pointer"
+              className="mt-2 px-6 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-sm font-bold text-white cursor-pointer"
             >
               Đã ghi nhớ
             </button>
@@ -691,7 +716,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: DEFUSE PLACEMENT */}
       {pending?.kind === 'defuse_placement' && pending.playerId === state.myPlayerId && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0D251D] border border-emerald-400/70 p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-full max-w-md rounded-3xl bg-[#0D251D] border border-emerald-400/70 p-6 shadow-2xl space-y-4 text-center">
             <div className="flex items-center justify-center gap-2 text-emerald-300 font-bold text-lg">
               <ShieldAlert className="w-5 h-5" />
               <span>Gỡ Bom thành công!</span>
@@ -718,7 +743,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                     soundEngine.playDefuseChime();
                     onDefuseInsert(opt.idx);
                   }}
-                  className="px-3.5 py-2.5 rounded-xl bg-[#071611] hover:bg-emerald-800 border border-emerald-700/70 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="px-3.5 py-2.5 rounded-2xl bg-[#071611] hover:bg-emerald-800 border border-emerald-700/70 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   {opt.label}
                 </button>
@@ -731,7 +756,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: FAVOR GIVE */}
       {pending?.kind === 'favor_give' && pending.targetId === state.myPlayerId && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-[#0D251D] border border-violet-400/60 p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-full max-w-2xl rounded-3xl bg-[#0D251D] border border-violet-400/60 p-6 shadow-2xl space-y-4 text-center">
             <h3 className="text-lg font-bold text-violet-200">
               {pending.actorName} dùng Xin Xỏ nhắm vào bạn!
             </h3>
@@ -758,7 +783,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: THREE OF A KIND DEMAND */}
       {pending?.kind === 'three_pair_pick' && pending.actorId === state.myPlayerId && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#0D251D] border border-amber-400/60 p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-full max-w-lg rounded-3xl bg-[#0D251D] border border-amber-400/60 p-6 shadow-2xl space-y-4 text-center">
             <h3 className="text-lg font-bold text-amber-300">
               Bộ ba! Chọn tên lá bài muốn lấy từ {pending.targetName}
             </h3>
@@ -771,7 +796,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   key={t}
                   type="button"
                   onClick={() => onThreePairDemand(t)}
-                  className="px-3 py-2.5 rounded-xl bg-[#071611] hover:bg-amber-500 hover:text-[#1C1917] border border-emerald-700/70 text-xs font-bold text-white transition-colors cursor-pointer"
+                  className="px-3 py-2.5 rounded-2xl bg-[#071611] hover:bg-amber-400 hover:text-[#1C1917] border border-emerald-700/70 text-xs font-bold text-white transition-colors cursor-pointer"
                 >
                   {CARD_CATALOG[t].name}
                 </button>
@@ -784,7 +809,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: FIVE DIFFERENT CARDS PICK */}
       {pending?.kind === 'five_combo_pick' && pending.actorId === state.myPlayerId && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-[#0D251D] border border-amber-400/60 p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-full max-w-2xl rounded-3xl bg-[#0D251D] border border-amber-400/60 p-6 shadow-2xl space-y-4 text-center">
             <h3 className="text-lg font-bold text-amber-300">
               Bộ 5 lá khác loại! Chọn 1 lá từ chồng bài bỏ
             </h3>
@@ -808,12 +833,12 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* MODAL: GAME OVER */}
       {state.status === 'GAME_OVER' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0D251D] border border-amber-400/70 p-7 shadow-2xl text-center space-y-5 animate-card-enter">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300">
-              <Trophy className="w-8 h-8" />
+          <div className="w-full max-w-md rounded-3xl bg-[#0D251D] border border-amber-400/70 p-7 shadow-2xl text-center space-y-5 animate-card-enter">
+            <div className="flex justify-center">
+              <CatLogo size={76} />
             </div>
             <div>
-              <h2 className="text-2xl font-extrabold text-[#FAF8F4] font-[family-name:var(--font-display)]">
+              <h2 className="text-2xl font-extrabold text-[#FFFDF7] font-[family-name:var(--font-display)]">
                 {winner?.id === state.myPlayerId
                   ? 'Bạn đã chiến thắng!'
                   : `${winner?.name ?? 'Người chơi'} chiến thắng!`}
@@ -823,25 +848,34 @@ export const GameTable: React.FC<GameTableProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 pt-2">
-              {me?.isHost ? (
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              {isHost ? (
                 <button
                   type="button"
                   onClick={onPlayAgain}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1917] font-bold text-sm transition-colors cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#1C1917] font-extrabold text-sm transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Chơi ván mới</span>
                 </button>
               ) : (
-                <div className="flex-1 py-3 px-4 rounded-xl bg-[#071611] border border-emerald-800 text-xs text-emerald-200/80">
+                <div className="flex-1 py-3 px-4 rounded-2xl bg-[#071611] border border-emerald-800 text-xs text-emerald-200/80">
                   Chờ chủ phòng bắt đầu ván mới...
                 </div>
+              )}
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={onCloseRoom}
+                  className="px-4 py-3 rounded-2xl bg-rose-900/90 hover:bg-rose-800 text-sm font-semibold text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Hủy phòng
+                </button>
               )}
               <button
                 type="button"
                 onClick={onLeaveRoom}
-                className="px-5 py-3 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-sm font-semibold text-white transition-colors cursor-pointer"
+                className="px-4 py-3 rounded-2xl bg-emerald-900 hover:bg-emerald-800 text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 Về sảnh
               </button>

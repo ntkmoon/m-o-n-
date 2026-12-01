@@ -258,6 +258,7 @@ export type ClientMessage =
   | { type: 'join_room'; roomCode: string; playerName: string; sessionToken?: string }
   | { type: 'reconnect_room'; roomCode: string; sessionToken: string }
   | { type: 'leave_room' }
+  | { type: 'close_room' }
   | { type: 'update_room_settings'; maxPlayers?: number; isPrivate?: boolean }
   | { type: 'add_bot' }
   | { type: 'remove_player'; targetPlayerId: string }
